@@ -1,32 +1,52 @@
-# CS540 Project — Multi-Agent Software Development Assistant
+# RE Elicitation Agents — Single-Agent vs Multi-Agent LLM Comparison
 
-Compares **single-agent** vs **multi-agent (LangGraph)** LLMs on two software engineering tasks:
+Compares **three LLM-based systems** on the task of **Requirements Engineering (RE) elicitation**: given a Business Requirements Document (BRD), generate a complete, structured set of software requirements (FR/NFR).
 
-1. **Requirements Engineering (RE)** — classify requirements from NICE and SecReq datasets
-2. **Code Generation** — solve HumanEval+ problems from EvalPlus
+Three architectures are evaluated side-by-side on two datasets (NICE and PURE):
+
+| System | Description | Avg LLM Calls |
+|---|---|---|
+| **Single-Agent** | One LLM call per project | 1× |
+| **Multi-Agent V1** | Planner → Extractor → Critic (LangGraph) | 3× |
+| **Multi-Agent V2 (SME)** | V1 + SME domain-advisor node | 4× |
+
+---
+
+## Key Results
+
+### NICE dataset (15 projects, 622 ground-truth requirements)
+
+| System | Semantic F1 | Coverage | Precision | Avg Tokens/Project |
+|---|---|---|---|---|
+| Single-Agent | **0.420** | 0.497 | 0.384 | 4,839 |
+| Multi-Agent V1 | 0.348 | 0.424 | 0.308 | 9,098 |
+| Multi-Agent V2 (SME) | 0.246 | 0.327 | 0.209 | 14,455 |
+
+### PURE dataset (15 projects, 1,624 ground-truth requirements)
+
+| System | Semantic F1 | Coverage | Precision | Avg Tokens/Project |
+|---|---|---|---|---|
+| Single-Agent | **0.338** | 0.359 | 0.367 | 5,044 |
+| Multi-Agent V1 | 0.325 | 0.329 | **0.375** | 9,622 |
+| Multi-Agent V2 (SME) | 0.258 | 0.260 | 0.300 | 15,475 |
+
+**Finding:** Single-Agent achieves the best Semantic F1 at 1/3 the token cost of V1 and 1/5 the cost of V2. Multi-agent overhead does not improve elicitation quality on these datasets. See [reports/RE_ELICITATION_RESULTS.md](reports/RE_ELICITATION_RESULTS.md) for full analysis.
 
 ---
 
 ## Architecture
 
-### Single-Agent Baseline
-
-One LLM call (with up to 2 structured-output retries) per task. No inter-agent communication.
+### System 1 — Single-Agent
 
 ```
-Input → [LLM] → Output
-         ↑  |
-         └──┘ (retry on parse/compile error, max 2x)
+BRD Document → [LLM] → [FR/NFR Requirements List]
+                ↑  |
+                └──┘  (structured-output retry on parse error, max 2×)
 ```
 
-- **RE**: classifies a requirement as FR / NFR / NONE + NFR subtype in one shot
-- **CodeGen**: generates code, compile-checks it, and sends errors back for repair if needed
+One LLM call generates 60–80 requirements from the BRD using a structured 3-step prompt (Actors → Data Entities → Processes).
 
-### Multi-Agent System (LangGraph)
-
-Two separate graphs sharing the same underlying LLM (`claude-sonnet-4-6`, `temperature=0`).
-
-#### RE Graph
+### System 2 — Multi-Agent V1 (LangGraph)
 
 ```
 planner → extractor → critic
@@ -37,433 +57,241 @@ planner → extractor → critic
 ```
 
 | Node | Role |
-|------|------|
-| **Planner** | Analyzes the sentence; outputs a 2–4 sentence classification strategy (no classification yet) |
-| **Extractor** | Uses the plan to produce a structured `REPrediction` (FR / NFR / NONE + subtype + rationale) |
-| **Critic** | Checks consistency and format; rejects → routes back to Extractor for revision |
-| **Finalize** | Promotes `draft_prediction` → `final_prediction` and exits |
+|---|---|
+| **Planner** | Analyzes the BRD; outputs a 2–4 sentence elicitation strategy and domain classification |
+| **Extractor** | Uses the plan to generate a structured list of `GeneratedRequirement` objects |
+| **Critic** | Reviews completeness and coverage; rejects → Extractor revises |
+| **Finalize** | Promotes `draft_requirements` → `final_requirements` and exits |
 
-#### CodeGen Graph
+### System 3 — Multi-Agent V2 with SME Advisor (LangGraph)
 
 ```
-planner → extractor → critic → coder → test_runner
-                                  ↑          |
-                                  └─ repair ─┘  (if tests fail + budget ok)
-                                             |
-                                           END
+planner → sme → extractor → critic
+                    ↑           |
+                    └─ revise ──┘
+                                |
+                             finalize → END
 ```
 
-| Node | Role |
-|------|------|
-| **Planner** | Decomposes the problem into sub-goals and lists edge cases |
-| **Extractor** | Produces a solution outline + initial draft code |
-| **Critic** | Reviews draft code for obvious issues; feedback is passed to Coder (advisory only) |
-| **Coder** | Writes the final implementation using the plan, critic feedback, and any prior test failures |
-| **Test Runner** | Executes code in a subprocess (10s timeout); routes back to Coder for repair if tests fail |
-
-#### Key Design Decisions
-
-- **Budget guards** — every routing function enforces `MAX_LLM_CALLS_PER_TASK` (default 10) and `MAX_TOKENS_PER_TASK` (default 8000) to prevent runaway loops
-- **Repair loop** (CodeGen only) — up to `MAX_REPAIR_ITERATIONS` (default 3) Coder → TestRunner cycles
-- **Critic is advisory in CodeGen** — always routes to Coder regardless of approval; critique is context, not a gate
-- **Shared prompts** — both systems use identical core prompt templates for a fair comparison
-- **Reproducibility** — `temperature=0` throughout; `RANDOM_SEED=42` for dataset splits
+Adds a **SME (Subject Matter Expert)** node between Planner and Extractor. The SME receives the domain classification from the Planner and produces advisory context (compliance concerns, domain patterns, quality attributes) that is injected into the Extractor's prompt.
 
 ---
 
 ## Project Structure
 
 ```
-CS540_Project/
+re-elicitation-agents/
 ├── src/
-│   ├── datasets/          # Loaders for NICE, SecReq, EvalPlus
-│   ├── evaluation/        # RE metrics, codegen metrics, cost tracker
+│   ├── datasets/              # NICE, PURE, SecReq loaders + train/test splitter
+│   ├── evaluation/
+│   │   ├── re_metrics.py      # Exact-match F1 for RE classification
+│   │   ├── re_elicitation_metrics.py  # Semantic cosine-similarity F1
+│   │   └── cost_tracker.py    # LLM call + token usage tracking
 │   ├── llm/
-│   │   ├── client.py      # Central LLM client (ChatAnthropic, budget checks)
-│   │   └── prompts/       # RE and codegen prompt templates
-│   ├── schemas/           # Pydantic schemas (REPrediction, CodeSolution, graph states)
+│   │   ├── client.py          # Unified Claude / Ollama LLM client
+│   │   └── prompts/           # System and task prompt templates
+│   ├── schemas/               # Pydantic schemas (REPrediction, GeneratedRequirement, graph states)
 │   ├── systems/
-│   │   ├── single_agent/  # REAgent, CodeGenAgent
+│   │   ├── single_agent/      # REAgent, REElicitationAgent
 │   │   └── multi_agent/
-│   │       ├── nodes/     # planner, extractor, critic, coder, test_runner
+│   │       ├── nodes/re_elicitation/   # planner, extractor, critic, sme, combiner
+│   │       ├── nodes/re_classification/ # planner, extractor, critic
 │   │       ├── re_graph.py
-│   │       └── codegen_graph.py
-│   └── utils/
+│   │       ├── re_elicitation_graph.py
+│   │       └── re_elicitation_graph_v2.py
+│   └── utils/                 # JSON helpers, seed management
 ├── scripts/
-│   ├── prepare_datasets.py   # Download + split + sample pilot files
-│   ├── run_pilot_single.py   # Run single-agent on all pilot sets
-│   ├── run_pilot_multi.py    # Run multi-agent on all pilot sets
-│   └── evaluate_pilot.py     # Compute and compare metrics
+│   ├── prepare_re_elicitation.py    # Synthesize BRD docs from NICE requirements (one-time)
+│   ├── prepare_re_nice_dataset.py   # Prepare NICE dataset
+│   ├── prepare_re_pure_dataset.py   # Prepare PURE dataset
+│   ├── prepare_re_classification_data.py  # Extract classification data from elicitation JSONL
+│   ├── run_re_elicitation.py        # Run single/multi/v2 on NICE or PURE
+│   └── evaluate_re_elicitation.py   # Compute semantic F1 metrics
 ├── data/
-│   ├── raw/               # Raw dataset files (see MISSING_DATASETS.md)
-│   ├── processed/         # Train/test JSONL splits
-│   └── pilots/            # 10-record pilot samples
+│   ├── raw/                   # Raw dataset files (see MISSING_DATASETS.md)
+│   ├── processed/             # Prepared project JSONL files with BRDs + ground truth
+│   └── pilots/                # 10-project pilot samples for quick testing
 ├── outputs/
-│   ├── single_agent/      # Predictions + cost summaries
-│   └── multi_agent/
-├── MISSING_DATASETS.md    # Instructions for obtaining NICE and SecReq
-└── pyproject.toml
+│   └── re_elicitation/        # Evaluation JSONs and prediction results
+├── reports/
+│   ├── RE_ELICITATION_RESULTS.md    # Full NICE results analysis
+│   ├── RE_ELICITATION_RESULTS_PURE.md  # Full PURE results analysis
+│   ├── ARCHITECTURE_DECISIONS.md   # Design rationale
+│   └── PROJECT_REPORT.md           # End-to-end project report
+├── .env.example
+├── pyproject.toml
+└── requirements.txt
 ```
 
 ---
 
-## Quick Start: Run with Ollama (Free, Local) — 10 minutes
+## Quick Start
 
-**Goal:** Run the code generation system with Mistral Nemo on your machine (no API costs).
+### Option A — Use Claude API
 
-### Prerequisites
-- **Python 3.11+** (check with `python --version`)
-- **Ollama** (download from https://ollama.ai)
-- **Git** (for cloning)
-
-### Step 1: Download & Setup Ollama (First Time Only)
+**1. Clone and install**
 
 ```bash
-# 1. Download Ollama from https://ollama.ai
-# 2. Install it
-# 3. In a NEW terminal, start the Ollama server:
-ollama serve
-```
+git clone <your-repo-url>
+cd re-elicitation-agents
 
-This will start Ollama on `http://localhost:11434`. Keep this terminal running.
-
-### Step 2: Pull Mistral Nemo Model (First Time Only)
-
-Open a **different terminal** and run:
-
-```bash
-ollama pull mistral-nemo
-```
-
-This downloads the 12B parameter Mistral Nemo model (~7 GB). Takes ~5 minutes on a good connection.
-
-### Step 3: Clone & Setup Python Environment
-
-```bash
-# Clone the repository
-git clone https://github.com/gauthamys/CS540_Course_Project.git
-cd CS540_Course_Project
-
-# Create virtual environment
 python -m venv .venv
+# Windows:  .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 
-# Activate it
-# Windows (PowerShell):
-.\.venv\Scripts\activate
-# OR Windows (Git Bash):
-source .venv/Scripts/activate
-# OR macOS/Linux (bash):
-source .venv/bin/activate
-```
-
-### Step 4: Install Dependencies
-
-```bash
 pip install -r requirements.txt
 ```
 
-Takes ~2 minutes. Installs:
-- LangChain + LangGraph (orchestration)
-- Pydantic (structured outputs)
-- EvalPlus (code evaluation)
-- Anthropic SDK (for Claude fallback option)
-
-### Step 5: Configure .env File
+**2. Configure `.env`**
 
 ```bash
-# Copy the example config
 cp .env.example .env
+# Edit .env and set:
+# ANTHROPIC_API_KEY=sk-ant-...
+# USE_LOCAL_LLM=false
+```
 
-# Edit .env and verify these settings:
+**3. Run on pilot (5 projects, ~2 min)**
+
+```bash
+python scripts/run_re_elicitation.py --system single --dataset nice --pilot
+python scripts/run_re_elicitation.py --system multi  --dataset nice --pilot
+python scripts/run_re_elicitation.py --system v2     --dataset nice --pilot
+```
+
+**4. Evaluate**
+
+```bash
+python scripts/evaluate_re_elicitation.py --dataset nice
+```
+
+---
+
+### Option B — Use Ollama (Free, Local)
+
+**1. Install Ollama**
+
+Download from [ollama.ai](https://ollama.ai) and start the server:
+
+```bash
+ollama serve          # keep this terminal open
+ollama pull mistral-nemo   # ~7 GB download, one time
+```
+
+**2. Configure `.env`**
+
+```bash
+cp .env.example .env
+# Edit .env:
 # USE_LOCAL_LLM=true
 # LOCAL_MODEL_ID=mistral-nemo
 # OLLAMA_BASE_URL=http://localhost:11434
 ```
 
-**File should look like:**
+**3. Run**
+
+```bash
+python scripts/run_re_elicitation.py --system single --dataset nice --pilot
+```
+
+---
+
+## Running All Systems
+
+| Command | Systems | Duration | Output |
+|---|---|---|---|
+| `--system single` | Single-Agent | ~2 min (pilot) | `outputs/re_elicitation/single_agent/` |
+| `--system multi` | Multi-Agent V1 | ~5 min (pilot) | `outputs/re_elicitation/multi_agent_v1/` |
+| `--system v2` | Multi-Agent V2 (SME) | ~8 min (pilot) | `outputs/re_elicitation/multi_agent_v2_sme/` |
+
+Add `--dataset pure` to run on PURE dataset instead of NICE.  
+Omit `--pilot` to run on all 15 projects (full dataset).
+
+---
+
+## Evaluation Metric
+
+Requirements are evaluated using **Semantic F1** via sentence-transformer cosine similarity:
+
+- **Coverage (Recall):** fraction of ground-truth requirements matched by a generated requirement (similarity ≥ 0.60)
+- **Precision:** fraction of generated requirements that match a ground-truth requirement
+- **Semantic F1:** harmonic mean of Coverage and Precision
+
+Uses `all-MiniLM-L6-v2` from `sentence-transformers`. Cosine similarity is used (instead of exact match) because requirements can be semantically identical but worded differently.
+
+---
+
+## Datasets
+
+| Dataset | Source | Projects | Requirements | Format |
+|---|---|---|---|---|
+| NICE (PROMISE) | [Manual download required](MISSING_DATASETS.md) | 15 | 622 | FR/NFR/NONE labeled sentences |
+| PURE (Ferrari et al., RE'17) | [Manual download required](MISSING_DATASETS.md) | 15 | 1,624 | XML formal specifications |
+
+**Processed files** (already in `data/processed/`):
+- `re_elicitation_projects.jsonl` — NICE projects with synthesized BRD documents + ground truth
+- `re_elicitation_projects_pure.jsonl` — PURE projects with synthesized BRD documents + ground truth
+
+BRD documents were synthesized from ground-truth requirements using Claude (one-time offline step via `prepare_re_elicitation.py`). All three systems receive the same BRD as input — the ground truth is never seen during elicitation.
+
+---
+
+## Configuration
+
+All settings via `.env` (copy from `.env.example`):
+
 ```ini
-USE_LOCAL_LLM=true
-LOCAL_MODEL_ID=mistral-nemo
+# LLM selection
+USE_LOCAL_LLM=false              # true = Ollama, false = Claude API
+ANTHROPIC_API_KEY=sk-ant-...     # required if USE_LOCAL_LLM=false
+LOCAL_MODEL_ID=mistral-nemo      # Ollama model name
 OLLAMA_BASE_URL=http://localhost:11434
+
+# Budget guards (prevent runaway loops)
 MAX_LLM_CALLS_PER_TASK=10
 MAX_TOKENS_PER_TASK=8000
 MAX_REPAIR_ITERATIONS=3
+
+# Reproducibility
 RANDOM_SEED=42
 ```
-
-### Step 6: Run the System!
-
-```bash
-# Make sure Ollama server is still running in another terminal!
-
-# Run single-agent system on 10 test problems
-python scripts/run_pilot_single.py
-
-# Or run multi-agent system
-python scripts/run_pilot_multi.py
-```
-
-**Expected output:**
-```
-=== Single-Agent Pilot Run ===
-[CodeGen] Running single-agent on 10 problems...
-  HumanEval/61 -> PASS
-  HumanEval/104 -> PASS
-  HumanEval/105 -> FAIL
-  ...
-  pass@1: 9/10
-```
-
-Results are saved to `outputs/single_agent/`
-
----
-
-## Detailed Setup Instructions
-
-## Detailed Setup Instructions
-
-### System Requirements
-
-| Component | Requirement | Why |
-|-----------|-------------|-----|
-| Python | 3.11+ | Uses modern type hints + asyncio features |
-| RAM | 8GB minimum | For Ollama + processing |
-| Disk | 10GB+ free | Ollama model (~7GB) + outputs |
-| OS | Windows/macOS/Linux | All supported |
-
-### For Ollama (Recommended - FREE)
-
-**Hardware:**
-- GPU: Optional but recommended (CUDA/Metal speeds up inference 5-10x)
-- CPU: Works but slower (takes ~30-60s per task vs ~5-10s with GPU)
-
-**Installation:**
-1. Download Ollama: https://ollama.ai
-2. Install and run
-3. Model downloads automatically when first needed
-
-### For Claude API (Alternative - PAID)
-
-Cost: ~$0.003 per 1K input tokens, ~$0.015 per 1K output tokens
-
-1. Get API key: https://console.anthropic.com/account/keys
-2. Keep it in `.env`: `ANTHROPIC_API_KEY=sk-ant-...`
-
----
-
-### Advanced: Environment Configuration
-
-**All .env options:**
-
-```ini
-# ============================================================================
-# LLM Selection
-# ============================================================================
-USE_LOCAL_LLM=true              # true = Ollama, false = Claude API
-LOCAL_MODEL_ID=mistral-nemo    # Model to use with Ollama
-OLLAMA_BASE_URL=http://localhost:11434  # Ollama server address
-ANTHROPIC_API_KEY=sk-ant-...   # Claude API key (if USE_LOCAL_LLM=false)
-
-# ============================================================================
-# Constraints (prevents runaway loops)
-# ============================================================================
-MAX_LLM_CALLS_PER_TASK=10      # Max LLM calls per problem
-MAX_TOKENS_PER_TASK=8000       # Max tokens per problem
-MAX_REPAIR_ITERATIONS=3        # Max code repair attempts
-
-# ============================================================================
-# Other
-# ============================================================================
-RANDOM_SEED=42                 # For reproducible dataset splits
-```
-
----
-
-### Troubleshooting
-
-**Problem:** `Connection refused` to Ollama
-```
-Solution: Make sure Ollama server is running in another terminal
-          Run: ollama serve
-```
-
-**Problem:** `Model not found: mistral-nemo`
-```
-Solution: Pull the model first
-          Run: ollama pull mistral-nemo
-          (First time takes ~5 minutes)
-```
-
-**Problem:** `ANTHROPIC_API_KEY is not set`
-```
-Solution: If using Claude, set the key in .env:
-          ANTHROPIC_API_KEY=sk-ant-v0-...
-          OR switch to Ollama: USE_LOCAL_LLM=true
-```
-
-**Problem:** Out of memory / very slow
-```
-Solution 1: Use a smaller Ollama model
-            ollama pull mistral:7b  # 7B instead of 12B
-            
-Solution 2: Free up RAM on your machine
-            Close other applications
-            
-Solution 3: Use Claude API (faster, better quality)
-            Set: USE_LOCAL_LLM=false
-```
-
-**Problem:** Windows encoding error (→ character)
-```
-Solution: Already fixed in latest version
-          Update repo: git pull
-```
-
----
-
-### Download Datasets (Optional)
-
-For full experiments with RE (Requirements Engineering) datasets:
-
-```bash
-# Download EvalPlus (code generation - automatic)
-python scripts/prepare_datasets.py
-
-# For NICE & SecReq datasets (manual):
-# See MISSING_DATASETS.md
-```
-
-For **pilot experiments** (10 test samples): Already included, no download needed.
-
----
-
----
-
-## Running Different Systems
-
-| Script | What it does | Duration | LLM | Output |
-|--------|-------------|----------|-----|--------|
-| `run_pilot_single.py` | Single-agent on 10 test problems | ~1-2 min | Ollama/Claude | `outputs/single_agent/` |
-| `run_pilot_multi.py` | Multi-agent V1 on 10 problems | ~5-10 min | Ollama/Claude | `outputs/multi_agent/` |
-| `run_pilot_multi_v2.py` | Multi-agent V2 on 10 problems | ~5-10 min | Ollama/Claude | `outputs/multi_agent_v2/` |
-| `run_full.py` | Full dataset (all 164 problems) | ~30 min | Ollama/Claude | `outputs/single_agent/` |
-
-**Quick test:** `python scripts/run_pilot_single.py` (~1 min)
-**Full comparison:** `python scripts/run_pilot_multi.py` + `run_pilot_single.py` (~15 min)
-
-### Example: Run with Both Ollama and Claude
-
-Compare results side-by-side:
-
-```bash
-# Run with Ollama (local, free)
-python scripts/run_pilot_single.py
-# Outputs: outputs/single_agent/codegen_solutions_pilot_20260416_103022.jsonl
-
-# Switch to Claude in .env, then:
-python scripts/run_pilot_single.py
-# Outputs: outputs/single_agent/codegen_solutions_pilot_20260416_103145.jsonl
-
-# Both files coexist - never overwritten!
-ls -lt outputs/single_agent/*.jsonl
-```
-
----
-
-## Understanding Outputs
-
-### File Structure
-
-```
-outputs/
-├── single_agent/
-│   ├── codegen_solutions_pilot_[timestamp].jsonl    ← Generated code solutions
-│   ├── codegen_tests_pilot_[timestamp].jsonl        ← Test results (PASS/FAIL)
-│   └── codegen_cost_[timestamp].json                ← LLM cost tracking
-└── multi_agent/
-    ├── codegen_solutions_pilot_[timestamp].jsonl
-    ├── codegen_tests_pilot_[timestamp].jsonl
-    └── codegen_cost_[timestamp].json
-```
-
-### Sample Output (CodeGen Solution)
-
-```json
-{
-  "task_id": "HumanEval/61",
-  "code": "def correct_bracketing(brackets: str) -> bool:\n    stack = []\n    for b in brackets:\n        if b == '(': stack.append(')')\n        elif not stack or b != stack.pop(): return False\n    return not stack",
-  "explanation": "Uses a stack to track unmatched opening brackets..."
-}
-```
-
-### Sample Output (Test Result)
-
-```json
-{
-  "task_id": "HumanEval/61",
-  "passed": true,
-  "num_passed": 1,
-  "num_total": 1,
-  "error_output": null,
-  "attempt_number": 1
-}
-```
-
-### Sample Output (Cost Summary)
-
-```json
-{
-  "system": "single_agent",
-  "dataset": "codegen",
-  "summary": {
-    "n_tasks": 10,
-    "total_llm_calls": 10,
-    "total_tokens": 2642,
-    "avg_llm_calls": 1.0,
-    "avg_tokens": 264.2
-  }
-}
-```
-
----
-
-## Quick Commands Reference
-
-```bash
-# Activate environment (do this first every session!)
-.venv\Scripts\activate           # Windows PowerShell
-source .venv/bin/activate         # macOS/Linux or Git Bash
-
-# Run systems
-python scripts/run_pilot_single.py         # Quick test (~1 min)
-python scripts/run_pilot_multi.py          # Multi-agent comparison (~10 min)
-python scripts/run_full.py                 # Full dataset (~30 min)
-
-# View results
-cat outputs/single_agent/codegen_solutions_pilot_*.jsonl
-cat outputs/single_agent/codegen_cost_*.json | python -m json.tool
-
-# Switch LLMs (without editing .env)
-USE_LOCAL_LLM=true python scripts/run_pilot_single.py    # Use Ollama
-USE_LOCAL_LLM=false python scripts/run_pilot_single.py   # Use Claude
-```
-
----
-
-| Dataset | Task | Status |
-|---------|------|--------|
-| NICE (ICSE 2025) | RE classification (FR/NFR/NONE) | Manual download required |
-| SecReq | RE security classification | Manual download required |
-| EvalPlus HumanEval+ | Code generation | Auto-downloaded |
 
 ---
 
 ## Tech Stack
 
-- **Python** 3.11+
-- **LangChain** + **LangGraph** for agent orchestration
-- **Anthropic** `claude-sonnet-4-6` as the underlying LLM
-- **Pydantic v2** for structured outputs
-- **scikit-learn** for RE metrics (F1, precision, recall)
-- **EvalPlus** for code generation evaluation (pass@1)
-- **JSONL** for all data storage
+- **Python 3.11+**
+- **LangChain + LangGraph** — agent orchestration and graph execution
+- **Anthropic SDK** — `claude-sonnet-4-6` as the default LLM
+- **Pydantic v2** — structured LLM output validation
+- **sentence-transformers** — semantic similarity evaluation (`all-MiniLM-L6-v2`)
+- **scikit-learn** — exact-match F1 for RE classification
+- **JSONL** — all data and results storage
+
+---
+
+## Troubleshooting
+
+**`Connection refused` to Ollama**
+```
+ollama serve    # start the server in a separate terminal
+```
+
+**`ANTHROPIC_API_KEY is not set`**
+```
+# Add to .env:
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+**Out of memory with Ollama**
+```
+ollama pull mistral:7b    # smaller 7B model instead of 12B
+# Update .env: LOCAL_MODEL_ID=mistral:7b
+```
+
+**No results found during evaluation**
+```
+# Run the elicitation first, then evaluate:
+python scripts/run_re_elicitation.py --system single --dataset nice --pilot
+python scripts/evaluate_re_elicitation.py --dataset nice
+```

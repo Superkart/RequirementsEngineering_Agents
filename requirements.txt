@@ -6,8 +6,7 @@ langchain-community
 langgraph
 pydantic
 
-# Code Generation & Evaluation
-evalplus
+# Dataset loading
 datasets
 
 # Data Processing & Analysis

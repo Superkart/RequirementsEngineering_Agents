@@ -27,66 +27,6 @@ class REGraphState(TypedDict):
     iteration: int
 
 
-class CodeGenGraphState(TypedDict):
-    # Input
-    record: dict
-
-    # Planner outputs
-    plan: str
-    constraints: list[str]
-
-    # Extractor / Coder outputs
-    draft_code: Optional[str]
-
-    # Critic outputs
-    critique: Optional[str]
-    critique_approved: bool
-
-    # Final outputs
-    final_code: Optional[str]
-    test_result: Optional[dict]  # TestRunResult as dict
-
-    # Repair loop counter
-    repair_iteration: int
-
-    # Bookkeeping (accumulated across nodes via reducer)
-    llm_calls: Annotated[int, operator.add]
-    total_tokens: Annotated[int, operator.add]
-
-
-class CodeGenGraphStateV2(TypedDict):
-    # Input
-    record: dict
-
-    # Planner outputs
-    plan: str
-    constraints: list[str]
-
-    # Extractor / Coder outputs
-    draft_code: Optional[str]
-
-    # Critic outputs
-    critique: Optional[str]
-    critique_approved: bool
-
-    # Final outputs
-    final_code: Optional[str]
-    test_result: Optional[dict]  # TestRunResult as dict
-
-    # Repair loop counter
-    repair_iteration: int
-
-    # Test Critic outputs
-    augmented_test_code: Optional[str]   # original tests + LLM-generated additions
-    test_critique: Optional[str]         # feedback from test critic
-    test_critique_approved: bool         # True when critic deems tests sufficient
-    test_critique_iteration: int         # how many times test critic has run
-
-    # Bookkeeping (accumulated across nodes via reducer)
-    llm_calls: Annotated[int, operator.add]
-    total_tokens: Annotated[int, operator.add]
-
-
 class REElicitationState(TypedDict):
     # Input
     project_id: str

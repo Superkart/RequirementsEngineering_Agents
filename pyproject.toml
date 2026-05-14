@@ -1,5 +1,5 @@
 [project]
-name = "cs540-multi-agent"
+name = "re-elicitation-agents"
 version = "0.1.0"
 requires-python = ">=3.11"
 
@@ -10,7 +10,6 @@ dependencies = [
     "langchain-community>=0.0.10",
     "langgraph>=0.1",
     "pydantic>=2.0",
-    "evalplus>=0.3",
     "datasets>=2.19",
     "pandas>=2.0",
     "scikit-learn>=1.4",

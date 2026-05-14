@@ -8,14 +8,14 @@ Two separate workflows. Both use the same LLM client. Nothing else is shared.
 
 **Command to run:**
 ```
-python scripts/run_codegen_single_agent.py
+python scripts/run_re_elicitation.py --system single --dataset nice --pilot
 ```
 
 ---
 
 ### STEP 1 — Entry Point
-**File:** `scripts/run_codegen_single_agent.py`
-**Function:** `main()` (line 123)
+**File:** `scripts/run_re_elicitation.py`
+**Function:** `main()` (line 205)
 
 What happens:
 - Calls `run_re_pilot("data/pilots/nice_pilot10.jsonl", "nice")`
@@ -25,7 +25,7 @@ What happens:
 ---
 
 ### STEP 2 — Load data
-**File:** `scripts/run_codegen_single_agent.py`
+**File:** `scripts/run_re_elicitation.py`
 **Function:** `run_re_pilot(pilot_path, dataset_name)` (line 47)
 
 What happens:
@@ -120,7 +120,7 @@ What the LLM must return:
 ---
 
 ### STEP 7 — Save results
-**File:** `scripts/run_codegen_single_agent.py`
+**File:** `scripts/run_re_elicitation.py`
 **Function:** `run_re_pilot()` (line 47, continued)
 
 What happens:
@@ -333,7 +333,7 @@ This is a one-time setup step. Once the JSONL file exists, you never run it agai
 CLASSIFICATION (no BRD)                    ELICITATION (with BRD)
 ──────────────────────────                 ──────────────────────────────────
 scripts/
-  run_codegen_single_agent.py  ←entry      run_re_elicitation.py  ←entry
+  run_re_elicitation.py  ←entry            run_re_elicitation.py  ←entry
       │ calls                                  │ calls
 src/systems/single_agent/
   re_agent.py                              re_elicitation_agent.py

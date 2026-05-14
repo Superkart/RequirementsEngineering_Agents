@@ -10,3 +10,12 @@ requirements.lock
 .venv/
 venv/
 test_env.py
+
+# Generated outputs — regenerate by running scripts
+outputs/**/*.jsonl
+outputs/**/*.log
+outputs/**/*.json
+outputs/single_agent/
+outputs/multi_agent/
+outputs/multi_agent_v2/
+outputs/figures/
