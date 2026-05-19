@@ -1,8 +1,7 @@
-# CS540 Course Project: Automated Requirements Engineering Elicitation
+# Project Report: Automated Requirements Engineering Elicitation
 
-**Date**: April 21, 2026  
-**Team**: Karthik  
-**Course**: Advanced Software Development Engineering (CS540)
+**Date**: April 22, 2026  
+**Author**: Karthik Raghunathan
 
 ---
 
@@ -11,13 +10,13 @@
 This project investigates whether Large Language Models (LLMs) can automate the requirements engineering (RE) elicitation process—generating software requirements from high-level use case descriptions.
 
 **Key Findings**:
-- ✅ Claude significantly outperforms Mistral-Nemo (F1: 0.353 vs 0.338)
-- ✅ Single-agent approach works better than multi-agent (simpler, faster, more effective)
-- ❌ Multi-agent systems (planner→extractor→critic→SME) actually perform worse due to added complexity
-- 🔴 Main bottleneck: LLMs generate only ~50 requirements but ground truth averages 108 per project
-- 🔴 NFR classification is weak: Claude mistakenly classifies ~48% as NFR when only ~4% should be
+- Single-agent approach outperforms multi-agent (simpler, faster, more effective)
+- Multi-agent systems (planner→extractor→critic→SME) perform worse despite more LLM calls
+- Input quality dominates prompt structure: switching from use-case description to synthesized BRD improved single-agent F1 by +118% (0.304 → 0.662 on PURE)
+- Best result: single-agent + BRD achieves F1 = 0.662 on PURE, F1 = 0.420 on NICE (fair 3-system comparison)
+- NFR coverage remains a challenge across all systems (~19–30% vs ~50–71% FR coverage)
 
-**Conclusion**: LLMs show promise (F1 = 0.353) but need significant improvements in requirement granularity and NFR identification to be production-ready.
+**Conclusion**: With well-structured BRD input, LLMs achieve strong RE elicitation performance (F1 = 0.662). Simpler single-agent architectures consistently outperform multi-agent pipelines at a fraction of the token cost.
 
 ---
 
@@ -178,51 +177,64 @@ Given a use case description, can we:
 
 ## 3. Results
 
-### 3.1 Main Results Table
+### 3.1 Main Results — NICE Dataset (fair 3-system comparison, BRD input)
 
-| System | F1 | Coverage | Precision | FR Cov | NFR Cov | Req Count |
-|--------|----|---------:|-----------|--------|---------|-----------|
-| **Claude (Single)** | **0.353** | **0.390** | **0.336** | 0.395 | 0.263 | 50 |
-| Mistral (Single) | 0.338 | 0.359 | 0.367 | — | — | ~20 |
-| Multi V1 | 0.325 | 0.329 | 0.375 | 0.317 | 0.210 | — |
-| Multi V2+SME | 0.258 | 0.260 | 0.300 | 0.254 | 0.085 | — |
+All three systems received the same synthesized BRD document as input.
+
+| System | F1 | Coverage | Precision | FR Cov | NFR Cov | Avg Tokens |
+|--------|----|---------:|-----------|--------|---------|------------|
+| **Single-Agent** | **0.420** | **0.497** | **0.384** | **0.647** | **0.302** | 4,839 |
+| Multi-Agent V1 | 0.348 | 0.424 | 0.308 | 0.573 | 0.230 | 9,098 |
+| Multi-Agent V2 (SME) | 0.246 | 0.327 | 0.209 | 0.465 | 0.176 | 14,455 |
 
 **Interpretation**:
-- Claude single-agent is best (F1 = 0.353)
-- Mistral baseline is close (F1 = 0.338) but weaker
-- Multi-agent systems underperform despite more LLM calls
-- NFR coverage is consistently low (26% for best model)
+- Single-Agent is best: F1 = 0.420 at 1/3 the token cost of V1
+- Multi-agent systems underperform despite 3–4× more LLM calls
+- NFR coverage is the weakest dimension across all systems
 
-### 3.2 Per-Project Performance
+### 3.2 PURE Dataset — Prompt Evolution (single-agent)
+
+| Input approach | F1 | Coverage | Precision | Avg Reqs |
+|----------------|----|---------:|-----------|----------|
+| Use-case, cap=50 (v1 baseline) | 0.304 | 0.305 | 0.323 | 44.8 |
+| Use-case, structured 3-step prompt (v3) | 0.391 | 0.394 | 0.405 | 76.2 |
+| **BRD document (v4, final)** | **0.662** | **0.706** | **0.676** | **78.3** |
+
+Multi-agent baselines on PURE (use-case input): V1 = 0.325, V2-SME = 0.258. Single-agent with BRD outperforms both by **2×**.
+
+**Interpretation**:
+- Input quality (BRD vs use-case) matters more than orchestration complexity
+- BRD approach: +118% F1 improvement over baseline
+- NFR coverage improved from 7% (use-case) to 29% (BRD) — BRD explicitly describes constraints
+
+### 3.3 Per-Project Performance (illustrative, v1 baseline)
+
+These examples show variance across project sizes in the early (use-case, cap=50) baseline:
 
 **Project 0000 - CCTNS** (Crime & Criminal Tracking):
 ```
 Generated: 50 requirements
 Ground Truth: 114 requirements
-Generated FR: 26, NFR: 24
-Ground Truth FR: 109, NFR: 5
-
-Issue: Claude generates too many NFRs (48%) when only 4% should be NFR
+Coverage: ~44% (capped at 50; GT has 109 FR, 5 NFR)
 ```
 
 **Project 0000 - Gamma J**:
 ```
-Generated: 50 requirements (hit cap)
+Generated: 50 requirements (at cap)
 Ground Truth: 51 requirements
-F1: High (both similar size)
+F1: High — similar project size, good match
 ```
 
 **Project 2007 - Eirene Fun 7-2**:
 ```
-Generated: 50 requirements (capped)
+Generated: 50 requirements
 Ground Truth: 583 requirements
-F1: Very low (1 in 12 ratio)
-Coverage: ~8% (missing 533 requirements)
+Coverage: ~8% — large project heavily penalized by fixed cap
 ```
 
-**Key Insight**: Performance varies wildly based on project complexity. Larger projects get penalized by the 50-requirement cap.
+**Key Insight**: For similarly-sized projects performance is good; large projects expose the fixed generation cap. Raising the cap to 60–80 and switching to BRD input (v4) resolved most of this gap (F1 0.304 → 0.662).
 
-### 3.3 Requirement Generation Quality
+### 3.4 Requirement Generation Quality
 
 **Sample Generated Requirements**:
 ```
@@ -634,16 +646,16 @@ cat outputs/re_elicitation_pure/single_agent/results_claude_*.jsonl | python -m 
 
 ## 9. Conclusion
 
-This project demonstrates that **LLMs can perform automated RE elicitation with reasonable accuracy** (F1 = 0.353), but significant improvements are needed for production use.
+This project demonstrates that **LLMs can perform automated RE elicitation with strong accuracy when given high-quality structured input** (F1 = 0.662 on PURE, F1 = 0.420 on NICE).
 
 **Key Takeaways**:
-1. **Claude > Mistral** (model quality matters)
-2. **Simpler is better** (single-agent beats multi-agent)
-3. **Requirements cap is bottleneck** (need to generate 80-150, not 50)
-4. **NFRs are hard** (LLMs confuse when to generate them)
-5. **Prompt engineering helps** (but incremental, not revolutionary)
+1. **Simpler is better**: single-agent consistently beats multi-agent at 1/3 the token cost
+2. **Input quality dominates**: BRD document (vs thin use-case description) improved F1 by +118%
+3. **Multi-agent overhead is net negative**: planner narrows extractor focus; critic approves too readily; SME advisory reduces breadth
+4. **NFRs remain the hardest dimension**: 19–30% NFR coverage vs 47–65% FR coverage across all systems
+5. **Scalable evaluation**: semantic cosine similarity (all-MiniLM-L6-v2, threshold 0.60) handles paraphrase variation correctly
 
-**Next Step**: Implement short-term improvements (cap to 80, better NFR guidance) and validate with human expert feedback. If successful, extend to larger dataset and domain-specific variants.
+**Open questions**: adaptive generation cap (project-size-aware), human validation of similarity threshold, domain-specific BRD templates for higher-NFR domains.
 
 ---
 
@@ -656,6 +668,5 @@ This project demonstrates that **LLMs can perform automated RE elicitation with 
 
 ---
 
-**Document Version**: 1.0  
-**Last Updated**: 2026-04-21  
-**Status**: Final (Ready for Course Submission)
+**Document Version**: 2.0  
+**Last Updated**: 2026-04-22

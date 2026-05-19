@@ -37,17 +37,13 @@ Initial evaluation showed:
 
 **Hypothesis**: The longer prompt may have triggered a different response format that the structured output parser couldn't handle, or it's a transient API issue.
 
-### Decision: Revert and Switch to Ollama
+### Decision: Revert and Switch to Ollama (temporary)
 **Action Taken**:
 1. Reverted prompt changes back to original "up to 50 requirements"
-2. Switched to Ollama (mistral-nemo) for local testing
-3. Reason: Unblock progress while investigating Claude API issue
+2. Switched to Ollama (mistral-nemo) for local testing to unblock progress
+3. Results: F1 = 0.244 (Claude achieved 0.353 on same 5 projects)
 
-**Current Status** (2026-04-21):
-- Ran pilot with Ollama/mistral-nemo
-- Single-stage prompt (unchanged from baseline)
-- 5-project pilot for quick feedback loop
-- Results: F1 = 0.244 (Claude achieved 0.353 on same 5 projects)
+**Resolution**: API key was rotated; Claude structured output confirmed working. Returned to Claude for all subsequent experiments.
 
 ### Comparison: Claude vs Mistral (Pure Dataset)
 
@@ -59,19 +55,10 @@ Initial evaluation showed:
 
 **Conclusion**: Claude outperforms Mistral by ~40% on F1 score. Should prioritize fixing Claude API issue over using Mistral locally.
 
-### Next Steps
-1. **Regenerate Claude API Key** (current key exposed and needs rotation)
-2. **Debug Claude Structured Output**:
-   - Try with new API key first
-   - If still broken: downgrade langchain-anthropic or upgrade pydantic
-   - File issue with langchain if bug confirmed
-3. **Incremental Prompt Improvement** (once Claude works):
-   - Instead of 80-150, try 60-70 requirements (smaller increment)
-   - Add structured guidance: "For each feature: FR + NFR"
-   - Use few-shot examples
-4. **Consider Multi-Stage Approach** (if single-stage hits ceiling):
-   - Use case → BRD → Requirements (2 LLM calls)
-   - Better for quality+quantity tradeoff
+### What Was Done Next
+1. ✅ Claude API key rotated; structured output resumed working
+2. ✅ Incremental prompt improvement: raised cap to 60-80, added structured 3-step RE methodology (v2→v3)
+3. ✅ BRD-based input pipeline (v4): replaced use-case with synthesized BRD document — F1 0.391 → 0.662 (+69%), resolving the ceiling issue
 
 ---
 
@@ -117,20 +104,17 @@ Initial evaluation showed:
 
 ---
 
-## Open Issues
+## Resolved Issues
 
-### 1. Claude API Structured Output Bug (RESOLVED)
-- **Status**: Fixed — API key was rotated and structured output works correctly
-- **Resolution**: New API key resolved the `'str' object has no attribute 'model_dump'` error
+### 1. Claude API Structured Output Bug
+- **Resolution**: API key rotation fixed the `'str' object has no attribute 'model_dump'` error
 
-### 2. Requirement Generation Gap (50 vs 108 avg) (PARTIALLY RESOLVED)
-- **Status**: Cap raised to 60-80; F1 improved from 0.304 to 0.391
-- **Remaining gap**: Projects with 200-583 GT reqs still have a hard coverage ceiling
-- **Next Action**: Adaptive cap based on project size
+### 2. Requirement Generation Gap (50 vs 108 avg GT)
+- **Resolution**: Cap raised to 60-80 (v2/v3) improved F1 from 0.304 → 0.391. BRD input (v4) further improved to 0.662 — input quality was the real ceiling, not the generation cap
+- **Remaining**: Small projects (12 GT reqs) can still over-generate and tank precision; adaptive cap remains an open improvement area
 
 ### 3. Precision vs Coverage Tradeoff
-- **Status**: Mostly resolved — v3 prompt achieves balanced precision (0.405) and coverage (0.394)
-- **Remaining**: Small projects (dii: 12 GT reqs) still tank precision when over-generating
+- **Resolution**: v3 prompt achieves balanced precision (0.405) and coverage (0.394) on use-case input; v4 BRD achieves precision=0.676 and coverage=0.706
 
 ---
 

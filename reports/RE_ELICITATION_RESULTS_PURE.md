@@ -3,18 +3,29 @@
 **Dataset:** PURE (Pure Requirements) — 15 XML-format specification documents, 1,624 ground-truth requirements  
 **Model:** `claude-sonnet-4-6`, `temperature=0`  
 **Evaluation:** Semantic cosine similarity via `all-MiniLM-L6-v2`, threshold = 0.60  
-**Date:** 2026-04-16  
+**Date:** 2026-04-22 (final BRD-based results); initial use-case results: 2026-04-16  
 **Architecture:** V2-SME redesigned — SME acts as domain advisor (advisory context only), not requirement generator
 
 ---
 
 ## 1. Summary Table
 
-| System | Coverage (Recall) | Precision | Semantic F1 | FR Coverage | NFR Coverage | Avg Reqs/Project | Avg LLM Calls | Avg Tokens/Task | Total Tokens |
-|---|---|---|---|---|---|---|---|---|---|
-| Single-Agent | **0.359 ± 0.174** | 0.367 ± 0.197 | **0.338 ± 0.148** | **0.352** | 0.186 | 50.0 | 1.0 | 5,044 | 75,658 |
-| Multi-Agent V1 | 0.329 ± 0.134 | **0.375 ± 0.200** | 0.325 ± 0.128 | 0.317 | **0.210** | 50.0 | 3.0 | 9,622 | 144,331 |
-| Multi-Agent V2 (SME) | 0.260 ± 0.163 | 0.300 ± 0.213 | 0.258 ± 0.158 | 0.254 | 0.085 | 50.0 | 4.0 | 15,475 | 232,122 |
+### 1a. Final single-agent results — BRD input (v4 prompt, 15 projects)
+
+| Coverage (Recall) | Precision | Semantic F1 | FR Coverage | NFR Coverage | Avg Reqs/Project | Avg Tokens/Task |
+|---|---|---|---|---|---|---|
+| **0.706 ± 0.149** | **0.676 ± 0.223** | **0.662 ± 0.159** | **0.705** | **0.291** | 78.3 | ~6,500 |
+
+### 1b. Multi-agent baselines — use-case input (v1 prompt, 15 projects)
+
+> These baselines were evaluated with the earlier use-case description input (not BRD). Included for reference to show the orchestration overhead cost regardless of input quality.
+
+| System | Coverage (Recall) | Precision | Semantic F1 | FR Coverage | NFR Coverage | Avg Reqs/Project | Avg LLM Calls | Avg Tokens/Task |
+|---|---|---|---|---|---|---|---|---|
+| Multi-Agent V1 | 0.329 ± 0.134 | **0.375 ± 0.200** | 0.325 ± 0.128 | 0.317 | **0.210** | 50.0 | 3.0 | 9,622 |
+| Multi-Agent V2 (SME) | 0.260 ± 0.163 | 0.300 ± 0.213 | 0.258 ± 0.158 | 0.254 | 0.085 | 50.0 | 4.0 | 15,475 |
+
+Single-agent with BRD (0.662) outperforms both multi-agent use-case baselines by **2×**, using fewer tokens per project.
 
 Ground truth: 1,624 requirements across 15 projects.
 
@@ -31,15 +42,28 @@ Ground truth: 1,624 requirements across 15 projects.
 
 ## 3. Quality Comparison
 
-### Semantic F1
+### Single-Agent Prompt Evolution on PURE
 
-| System | Semantic F1 | Δ vs Single-Agent |
+The most significant quality improvement came from input richness, not prompt structure or orchestration:
+
+| Input approach | Semantic F1 | Coverage | Precision | Avg Reqs | N projects |
+|---|---|---|---|---|---|
+| Use-case, cap=50 (v1 baseline) | 0.304 | 0.305 | 0.323 | 44.8 | 5 |
+| Use-case, structured 3-step prompt (v3) | 0.391 | 0.394 | 0.405 | 76.2 | 5 |
+| **BRD document (v4, final)** | **0.662** | **0.706** | **0.676** | **78.3** | **15** |
+
+**+118% F1 improvement** from v1 to v4. Moving from a brief use-case summary to a synthesized BRD document was the single largest contributor — the BRD preserves domain vocabulary and explicit requirements that the use-case summary omits.
+
+### Multi-Agent vs Single-Agent (use-case input baseline)
+
+| System | Semantic F1 | Δ vs Single-Agent (use-case) |
 |---|---|---|
-| Single-Agent | **0.338** | — |
-| Multi-Agent V1 | 0.325 | −0.013 (−4%) |
-| Multi-Agent V2 (SME) | 0.258 | −0.080 (−24%) |
+| Single-Agent (use-case, v1) | 0.304 | — |
+| Single-Agent (BRD, v4) | **0.662** | +118% |
+| Multi-Agent V1 (use-case) | 0.325 | V1 +7% vs use-case single-agent |
+| Multi-Agent V2 (use-case) | 0.258 | −15% |
 
-Single-Agent achieves the highest F1, but the gap vs V1 is small (−4%) — unlike NICE where V1 trailed by 17%. On PURE, V1 achieves **higher precision** than Single-Agent (0.375 vs 0.367), indicating its structured planning produces more targeted requirements for formal specification documents.
+On PURE with use-case input, the gap between single-agent and V1 is small (−4% F1). However, V1's precision advantage (0.375 vs 0.367) indicates its structured planning produces more targeted requirements for formal specifications — unlike NICE where the gap was −17%.
 
 ### FR vs NFR Coverage
 

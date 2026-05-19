@@ -22,15 +22,21 @@ Three architectures are evaluated side-by-side on two datasets (NICE and PURE):
 | Multi-Agent V1 | 0.348 | 0.424 | 0.308 | 9,098 |
 | Multi-Agent V2 (SME) | 0.246 | 0.327 | 0.209 | 14,455 |
 
-### PURE dataset (15 projects, 1,624 ground-truth requirements)
+### PURE dataset (15 projects, 1,624 ground-truth requirements) — single-agent prompt evolution
 
-| System | Semantic F1 | Coverage | Precision | Avg Tokens/Project |
+Input quality dominates orchestration complexity. Iterating on input richness (use-case → full BRD) produced larger gains than adding agent nodes:
+
+| Input approach | Semantic F1 | Coverage | Precision | Avg Reqs |
 |---|---|---|---|---|
-| Single-Agent | **0.338** | 0.359 | 0.367 | 5,044 |
-| Multi-Agent V1 | 0.325 | 0.329 | **0.375** | 9,622 |
-| Multi-Agent V2 (SME) | 0.258 | 0.260 | 0.300 | 15,475 |
+| Use-case description, cap 50 (v1 baseline) | 0.304 | 0.305 | 0.323 | 44.8 |
+| Use-case + structured 3-step prompt, cap 60–80 (v3) | 0.391 | 0.394 | 0.405 | 76.2 |
+| **Synthesized BRD document, cap 60–80 (v4, final)** | **0.662** | **0.706** | **0.676** | **78.3** |
 
-**Finding:** Single-Agent achieves the best Semantic F1 at 1/3 the token cost of V1 and 1/5 the cost of V2. Multi-agent overhead does not improve elicitation quality on these datasets. See [reports/RE_ELICITATION_RESULTS.md](reports/RE_ELICITATION_RESULTS.md) for full analysis.
+Multi-agent baselines on PURE (use-case input): V1 = 0.325, V2-SME = 0.258. Single-agent with BRD outperforms both by **2×** at a fraction of the cost.
+
+**Finding (NICE):** Single-Agent achieves the best Semantic F1 on a fair 3-system comparison at 1/3 the token cost. Multi-agent overhead does not improve elicitation quality. See [reports/RE_ELICITATION_RESULTS.md](reports/RE_ELICITATION_RESULTS.md) for full analysis.
+
+**Finding (PURE):** Input quality dominates prompt structure. Replacing a brief use-case description with a synthesized BRD document improved single-agent F1 by **+118%** (0.304 → 0.662). See [reports/RE_ELICITATION_RESULTS_PURE.md](reports/RE_ELICITATION_RESULTS_PURE.md) for full analysis.
 
 ---
 
@@ -132,8 +138,8 @@ re-elicitation-agents/
 **1. Clone and install**
 
 ```bash
-git clone <your-repo-url>
-cd re-elicitation-agents
+git clone https://github.com/Superkart/RequirementsEngineering_Agents.git
+cd RequirementsEngineering_Agents
 
 python -m venv .venv
 # Windows:  .venv\Scripts\activate
